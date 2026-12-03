@@ -1,3 +1,10 @@
+## [0.6.0] - 2026-12-03
+
+### Removed
+
+- Remove the upload API (`POST /api/uploads/` and `POST /api/publications/`) and the Vercel Blob publication store behind it. No upload ever succeeded, because the collector never had the authorization endpoint the routes called, and emitter 0.20.0 no longer uploads. Graph documents now come only from the collector's Orrery read service, or from a local directory on a development server: a run the collector has no document for is not found, the `publications` value of `MICROCOSM_RUNS_GRAPH_SOURCE` is refused like any other value other than `collector`, and the viewer no longer fetches graphs from Blob storage. `bun run provision`, `bun run qualify`, `@vercel/blob`, `BLOB_STORE_ID` and `ORRERY_COLLECTOR_ORIGIN` go with them.
+
+
 ## [0.5.0] - 2026-11-17
 
 ### Added
