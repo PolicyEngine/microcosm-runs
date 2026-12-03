@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { sha256, type Publication } from "../lib/contract";
+import { sha256 } from "../lib/contract";
 import { ApiError } from "../lib/contract";
 import type {
   CollectorDocument,
@@ -10,37 +10,9 @@ import {
   runFileResponse,
   runListResponse,
   runMetadataResponse,
-  type PublicationReader,
   type RunDependencies,
 } from "../lib/runs";
 import { collectorDocument, documentBytes } from "./support/collector";
-
-const blobPublication: Publication = {
-  version: 1,
-  publication_id: "older-publication",
-  files: [
-    {
-      name: "graph.orrery.json",
-      role: "graph",
-      bytes: 10,
-      sha256: "b".repeat(64),
-      url: "https://store.public.blob.vercel-storage.com/objects/graph.orrery.json",
-    },
-  ],
-  inventory_sha256: "c".repeat(64),
-  published_at: "2026-10-20T10:00:00.000Z",
-};
-
-const publications: PublicationReader = {
-  async read(id) {
-    return id === blobPublication.publication_id ? blobPublication : null;
-  },
-  async evidence(id, name) {
-    return id === blobPublication.publication_id && name === "graph.orrery.json"
-      ? blobPublication.files[0].url
-      : null;
-  },
-};
 
 interface FakeCollector extends CollectorReader {
   listed: string[];
@@ -97,39 +69,25 @@ function fakeCollector(
 const dependencies = (collector: CollectorReader | null): RunDependencies => ({
   local: null,
   collector,
-  publications,
 });
 
 const search = (value = "") => new URLSearchParams(value);
 
-test("with collector reads off, metadata and files come from the publication store as before", async () => {
+test("without collector reads or a local directory, no run or file is found", async () => {
   const metadata = await runMetadataResponse(
     "older-publication",
     search(),
     dependencies(null),
   );
-  expect(metadata.status).toBe(200);
-  // Not a year: the same URL answers from the collector once collector reads
-  // are turned on, and a browser must ask again by then.
-  expect(metadata.headers.get("cache-control")).toBe("public, max-age=300");
-  expect(await metadata.json()).toEqual({
-    ...blobPublication,
-    source: "publication",
-  });
-  const missing = await runMetadataResponse(
-    "absent",
-    search(),
-    dependencies(null),
-  );
-  expect(missing.status).toBe(404);
+  expect(metadata.status).toBe(404);
+  expect(metadata.headers.get("cache-control")).toBe("no-store");
   const file = await runFileResponse(
     "older-publication",
     "graph.orrery.json",
     search(),
     dependencies(null),
   );
-  expect(file.status).toBe(307);
-  expect(file.headers.get("location")).toBe(blobPublication.files[0].url);
+  expect(file.status).toBe(404);
 });
 
 test("with collector reads on, a run's newest public document and its provenance are served", async () => {
@@ -265,31 +223,30 @@ test("private documents are never listed or served before staff sign-in exists",
   expect(body.documents.length).toBe(1);
 });
 
-test("a run the collector has no document for falls back to the publication store, uncached", async () => {
+test("a run the collector has no document for is not found", async () => {
   const collector = fakeCollector([]);
-  const metadata = await runMetadataResponse(
+  for (const id of ["older-publication", "uk-build.stage:1"]) {
+    const metadata = await runMetadataResponse(
+      id,
+      search(),
+      dependencies(collector),
+    );
+    expect(metadata.status).toBe(404);
+    expect(metadata.headers.get("cache-control")).toBe("no-store");
+    const file = await runFileResponse(
+      id,
+      "graph.orrery.json",
+      search(),
+      dependencies(collector),
+    );
+    expect(file.status).toBe(404);
+  }
+  expect(collector.listed).toEqual([
     "older-publication",
-    search(),
-    dependencies(collector),
-  );
-  expect(metadata.status).toBe(200);
-  expect(metadata.headers.get("cache-control")).toBe("no-store");
-  expect((await metadata.json()).source).toBe("publication");
-  const file = await runFileResponse(
     "older-publication",
-    "graph.orrery.json",
-    search(),
-    dependencies(collector),
-  );
-  expect(file.status).toBe(307);
-  // A run ID that is not a publication ID is simply not found there.
-  const dotted = await runMetadataResponse(
     "uk-build.stage:1",
-    search(),
-    dependencies(collector),
-  );
-  expect(dotted.status).toBe(404);
-  expect(collector.listed).toContain("uk-build.stage:1");
+    "uk-build.stage:1",
+  ]);
 });
 
 test("an invalid run ID is refused before the collector is asked", async () => {
@@ -395,7 +352,7 @@ test("a file the read service now marks private, or that it no longer holds, is 
   expect(gone.status).toBe(404);
 });
 
-test("a collector that cannot be read is a 503, never a fallback to the publication store", async () => {
+test("a collector that cannot be read is a 503", async () => {
   const unavailable: CollectorReader = {
     async list() {
       throw new ApiError(503, "collector_unavailable");

@@ -81,32 +81,32 @@ test("a collector document's provenance names its run, build, submission, versio
   });
 });
 
-test("a publication store record's provenance names the publication and its digests", () => {
-  const publication: RunMetadata = {
-    source: "publication",
+test("a local directory record's provenance names the publication and its digests", () => {
+  const local: RunMetadata = {
+    source: "local",
     version: 1,
-    publication_id: "older-publication",
+    publication_id: "local-run",
     files: [
       {
         name: "graph.orrery.json",
         role: "graph",
         bytes: 10,
         sha256: "d".repeat(64),
-        url: "https://store.public.blob.vercel-storage.com/graph.orrery.json",
+        url: "/runs/local-run/graph.orrery.json",
       },
     ],
     inventory_sha256: "c".repeat(64),
     published_at: "2026-10-20T10:00:00.000Z",
   };
-  expect(provenanceRows(publication)).toEqual([
-    { label: "Source", value: "Publication store" },
-    { label: "Publication", value: "older-publication" },
+  expect(provenanceRows(local)).toEqual([
+    { label: "Source", value: "Local directory" },
+    { label: "Publication", value: "local-run" },
     { label: "Published", value: "2026-10-20 10:00 UTC" },
     { label: "Inventory SHA-256", value: "c".repeat(64) },
     { label: "Graph SHA-256", value: "d".repeat(64) },
   ]);
-  expect(isReconstructed(publication)).toBe(false);
-  expect(documentChoices(publication)).toEqual([]);
+  expect(isReconstructed(local)).toBe(false);
+  expect(documentChoices(local)).toEqual([]);
 });
 
 test("the run's other documents are listed with their dates and links that select them", () => {

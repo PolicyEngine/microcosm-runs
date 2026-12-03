@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import {
   inventory,
   inventoryDigest,
-  objectPath,
   runIdFromPage,
   MAX_FILE_BYTES,
 } from "../lib/contract";
@@ -15,7 +14,7 @@ const graph = {
 };
 const valid = { version: 1, publication_id: "uk-run-123", files: [graph] };
 describe("publication inventory", () => {
-  test("canonical order and content-addressed paths", () => {
+  test("file order does not change an inventory's digest", () => {
     const evidence = {
       ...graph,
       name: "execution.evidence.json",
@@ -24,9 +23,6 @@ describe("publication inventory", () => {
     const a = inventory({ ...valid, files: [graph, evidence] });
     const b = inventory({ ...valid, files: [evidence, graph] });
     expect(inventoryDigest(a)).toBe(inventoryDigest(b));
-    expect(objectPath(a, graph.name)).toBe(
-      `objects/uk-run-123/${inventoryDigest(a)}/graph.orrery.json`,
-    );
   });
   for (const value of [
     { ...valid, version: 2 },
