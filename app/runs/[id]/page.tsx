@@ -8,8 +8,8 @@ export default async function Page({
   params: Promise<{ id: string }>;
 }) {
   // With collector reads on, run IDs, which include every publication ID and
-  // may also hold `.` and `:`; without them, only a local directory's
-  // publication IDs.
+  // may also hold `.` and `:`; without them, publication IDs only, which only
+  // a local directory can answer (with no source, every run is not found).
   let collectorReads: boolean;
   try {
     collectorReads = collectorReadConfig() !== null;

@@ -26,7 +26,7 @@ export const INVENTORY_FILENAME = "orrery.upload.json";
  * Refuse a graph whose source links point anywhere but a file its inventory
  * lists (optionally with a fragment) or an https URL without credentials.
  */
-export function checkSources(value: unknown, names: Set<string>): void {
+function checkSources(value: unknown, names: Set<string>): void {
   const pending: unknown[] = [value];
   while (pending.length) {
     const current = pending.pop();
