@@ -157,7 +157,10 @@ test("viewer refuses collector graph routes of another run or with other query p
   ]) {
     const fetcher = (async () =>
       Response.json({
+        source: "collector",
         publication_id: "run-1",
+        document: {},
+        documents: [],
         files: [
           {
             name: "graph.orrery.json",
