@@ -10,15 +10,43 @@ import {
   type Inventory,
   type Publication,
 } from "./contract";
-import { checkSources } from "./service";
 
-/** Server-only directory of preserved Microcosm publications to read instead of Blob. */
+/**
+ * Server-only directory of preserved Microcosm publications to read instead of
+ * the collector.
+ */
 export const LOCAL_PUBLICATIONS_ENV = "MICROCOSM_RUNS_LOCAL_DIR";
-/** The inventory Microcosm writes beside every preserved publication. */
+/**
+ * The inventory Microcosm wrote beside every preserved publication, until
+ * builds stopped making Orrery documents.
+ */
 export const INVENTORY_FILENAME = "orrery.upload.json";
 
 /**
- * The configured local directory, or null when publications come from Blob.
+ * Refuse a graph whose source links point anywhere but a file its inventory
+ * lists (optionally with a fragment) or an https URL without credentials.
+ */
+export function checkSources(value: unknown, names: Set<string>): void {
+  const pending: unknown[] = [value];
+  while (pending.length) {
+    const current = pending.pop();
+    if (!current || typeof current !== "object") continue;
+    for (const [key, item] of Object.entries(current)) {
+      if (key === "url" && typeof item === "string") {
+        if (item.startsWith("https://")) {
+          const url = new URL(item);
+          if (url.username || url.password)
+            throw new ApiError(400, "invalid_source");
+        } else if (!names.has(item.split("#", 1)[0]))
+          throw new ApiError(400, "invalid_source");
+      }
+      if (item && typeof item === "object") pending.push(item);
+    }
+  }
+}
+
+/**
+ * The configured local directory, or null when graphs come from the collector.
  *
  * Local reads are a development aid: a production server refuses them rather
  * than silently serving files from its own disk.
@@ -87,9 +115,9 @@ export function localFilePath(id: string, name: string): string {
 }
 
 /**
- * Read preserved publications from a local directory with the same checks the
- * publication API applies before finalizing: inventory shape, exact sizes and
- * SHA-256 digests, JSON, Orrery parsing and resolvable source references.
+ * Read preserved publications from a local directory, checking each one's
+ * inventory shape, exact sizes and SHA-256 digests, JSON, Orrery parsing and
+ * resolvable source references.
  */
 export function createLocalPublications(root: string) {
   async function verifiedFile(bundle: LocalBundle, name: string) {

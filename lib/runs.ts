@@ -1,10 +1,4 @@
-import {
-  ApiError,
-  isPublicationId,
-  MAX_FILE_BYTES,
-  runId,
-  type Publication,
-} from "./contract";
+import { ApiError, MAX_FILE_BYTES, runId } from "./contract";
 import {
   isCollectorCursor,
   UPSTREAM_FILE_NAME,
@@ -26,10 +20,6 @@ export type {
   DocumentProvenance,
   RunMetadata,
 } from "./run-metadata";
-export interface PublicationReader {
-  read(id: string): Promise<Publication | null>;
-  evidence(id: string, name: string): Promise<string | null>;
-}
 /** Whether the request comes from signed-in staff, from the session cookie. */
 export interface RequestAccess {
   staffEmail: string | null;
@@ -41,18 +31,10 @@ export interface RunDependencies {
   local: ReturnType<typeof createLocalPublications> | null;
   /** The collector's read service, when collector reads are on. */
   collector: CollectorReader | null;
-  /** This app's own publication store. */
-  publications: PublicationReader;
 }
 
 const GRAPH_FILE_NAME = "graph.orrery.json";
 const SELECTION = /^sub-[0-9a-f]{32}\/[0-9a-f]{64}$/;
-/**
- * Publication store records never change, but once collector reads are on,
- * the same URL answers from the collector for a run it has documents for, so
- * browsers keep a record only briefly.
- */
-const PUBLICATION_METADATA_CACHE = "public, max-age=300";
 /**
  * A public collector file's bytes never change, but the collector can later
  * count it private (a licensed submission recorded afterwards), so browsers
@@ -185,14 +167,13 @@ function fileTarget(
 }
 
 /**
- * `GET /api/runs/{id}/`: a run's or publication's metadata.
+ * `GET /api/runs/{id}/`: a run's metadata.
  *
  * - A local development directory, when configured, answers alone.
- * - With collector reads off, the publication store answers as before.
- * - With them on, the collector answers for any run it has a document for;
- *   otherwise the publication store does, so older publications stay
- *   readable. Answers then change as the collector records documents, so
- *   none is cached.
+ * - Otherwise the collector answers, when collector reads are on. A run it
+ *   has no document for is not found. Answers change as the collector
+ *   records documents, so none is cached.
+ * - With neither, no run is found.
  */
 export async function runMetadataResponse(
   id: string,
@@ -207,25 +188,9 @@ export async function runMetadataResponse(
         ? json({ ...result, source: "local" }, 200, "no-store")
         : notFound();
     }
-    if (!dependencies.collector) {
-      const result = await dependencies.publications.read(id);
-      return result
-        ? json(
-            { ...result, source: "publication" },
-            200,
-            PUBLICATION_METADATA_CACHE,
-          )
-        : notFound();
-    }
+    if (!dependencies.collector) return notFound();
     const documents = await dependencies.collector.list(runId(id));
-    if (documents.length === 0) {
-      const result = isPublicationId(id)
-        ? await dependencies.publications.read(id)
-        : null;
-      return result
-        ? json({ ...result, source: "publication" }, 200, "no-store")
-        : notFound();
-    }
+    if (documents.length === 0) return notFound();
     const shown = viewable(documents, access);
     const selection = search.get("document");
     const document = chosen(shown, selection);
@@ -334,7 +299,7 @@ export async function runListResponse(
 }
 
 /**
- * `GET /runs/{id}/{filename}`: one file of a run or publication.
+ * `GET /runs/{id}/{filename}`: one file of a run.
  *
  * From the collector, `graph.orrery.json` is the selected document's (or the
  * newest one's), and `upstream-<sha256>.json` is found among the folders of
@@ -361,17 +326,9 @@ export async function runFileResponse(
           })
         : notFound();
     }
-    if (!dependencies.collector) {
-      const url = await dependencies.publications.evidence(id, name);
-      return url ? Response.redirect(url, 307) : notFound();
-    }
+    if (!dependencies.collector) return notFound();
     const documents = await dependencies.collector.list(runId(id));
-    if (documents.length === 0) {
-      const url = isPublicationId(id)
-        ? await dependencies.publications.evidence(id, name)
-        : null;
-      return url ? Response.redirect(url, 307) : notFound();
-    }
+    if (documents.length === 0) return notFound();
     const selection = search.get("document");
     const target = fileTarget(viewable(documents, access), name, selection);
     // Asked of a file only private documents hold: sign in, if offered.

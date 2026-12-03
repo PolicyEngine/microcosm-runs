@@ -135,9 +135,3 @@ export function sha256(bytes: string | Uint8Array): string {
 export function inventoryDigest(value: Inventory): string {
   return sha256(JSON.stringify(inventory(value)));
 }
-export function objectPath(value: Inventory, name: string): string {
-  return `objects/${value.publication_id}/${inventoryDigest(value)}/${name}`;
-}
-export function publicationPath(id: string): string {
-  return `publications/${publicationId(id)}.json`;
-}
