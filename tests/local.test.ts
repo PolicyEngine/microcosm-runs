@@ -131,3 +131,53 @@ test("a malformed inventory does not hide other bundles", async () => {
       ?.publication_id,
   ).toBe("valid-run");
 });
+
+test("a graph's source links must name a file its inventory lists, or an https URL", async () => {
+  for (const url of [
+    "secret.json",
+    "../outside.json",
+    "file:///private/run.json",
+    "/private/run.json",
+    "javascript:alert(1)",
+  ]) {
+    const directory = await root();
+    await bundle(directory, "linked-run", {
+      "graph.orrery.json": JSON.stringify({
+        ...JSON.parse(graph),
+        nodes: [
+          {
+            id: "one",
+            kind: "operation",
+            label: "One",
+            sources: [{ label: "Source", url }],
+          },
+        ],
+      }),
+    });
+    await expect(
+      createLocalPublications(directory).read("linked-run"),
+    ).rejects.toMatchObject({ code: "invalid_source" });
+  }
+  const directory = await root();
+  await bundle(directory, "linked-run", {
+    "graph.orrery.json": JSON.stringify({
+      ...JSON.parse(graph),
+      nodes: [
+        {
+          id: "one",
+          kind: "operation",
+          label: "One",
+          sources: [
+            { label: "Schema", url: "graph.schema.json#/nodes/0" },
+            { label: "Paper", url: "https://example.org/paper" },
+          ],
+        },
+      ],
+    }),
+    "graph.schema.json": schema,
+  });
+  expect(
+    (await createLocalPublications(directory).read("linked-run"))
+      ?.publication_id,
+  ).toBe("linked-run");
+});

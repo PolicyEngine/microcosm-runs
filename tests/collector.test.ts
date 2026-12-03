@@ -20,12 +20,9 @@ const settings = {
     "projects/123456/locations/global/workloadIdentityPools/runs-pool/providers/vercel",
 };
 
-test("collector reads are off unless the graph source setting says collector", () => {
+test("collector reads are off when the graph source setting is unset", () => {
   expect(collectorReadConfig({})).toBeNull();
   expect(collectorReadConfig({ [GRAPH_SOURCE_ENV]: "" })).toBeNull();
-  expect(
-    collectorReadConfig({ ...settings, [GRAPH_SOURCE_ENV]: "publications" }),
-  ).toBeNull();
   expect(collectorReadConfig(settings)).toEqual({
     readUrl: "https://orrery-read.example.run.app",
     serviceAccount: "runs-reader@collector-project.iam.gserviceaccount.com",
@@ -37,6 +34,8 @@ test("collector reads are off unless the graph source setting says collector", (
 test("collector settings fail closed when a value is missing or malformed", () => {
   const broken: Record<string, string | undefined>[] = [
     { ...settings, [GRAPH_SOURCE_ENV]: "Collector-ish" },
+    // The publication store is gone: its old value is refused like any other.
+    { ...settings, [GRAPH_SOURCE_ENV]: "publications" },
     { ...settings, [READ_URL_ENV]: undefined },
     { ...settings, [READ_URL_ENV]: "http://orrery-read.example.run.app" },
     { ...settings, [READ_URL_ENV]: "https://orrery-read.example.run.app/v1" },

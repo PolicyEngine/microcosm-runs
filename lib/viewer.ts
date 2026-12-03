@@ -19,40 +19,25 @@ export class SignInRequired extends Error {
 }
 
 /**
- * Where the graph may be fetched from: this app's own route for the run
+ * Where the graph may be fetched from: only this app's own route for the run
  * (a local development file, or a collector document named by its
- * `document` selection), or public Blob storage.
+ * `document` selection).
  */
-function graphSource(id: string, url: string): string | URL {
+function graphSource(id: string, url: string): string {
   const route = `/runs/${encodeURIComponent(id)}/graph.orrery.json`;
-  if (url.startsWith("/") && !url.startsWith("//")) {
-    const base = "https://runs.invalid";
-    const parsed = new URL(url, base);
-    const keys = [...parsed.searchParams.keys()];
-    if (
-      parsed.origin !== base ||
-      parsed.pathname !== route ||
-      parsed.hash ||
-      keys.length > 1 ||
-      keys.some((key) => key !== "document")
-    )
-      throw invalidLocation();
-    return url;
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw invalidLocation();
-  }
+  if (!url.startsWith("/") || url.startsWith("//")) throw invalidLocation();
+  const base = "https://runs.invalid";
+  const parsed = new URL(url, base);
+  const keys = [...parsed.searchParams.keys()];
   if (
-    parsed.protocol !== "https:" ||
-    !parsed.hostname.endsWith(".public.blob.vercel-storage.com") ||
-    parsed.username ||
-    parsed.password
+    parsed.origin !== base ||
+    parsed.pathname !== route ||
+    parsed.hash ||
+    keys.length > 1 ||
+    keys.some((key) => key !== "document")
   )
     throw invalidLocation();
-  return parsed;
+  return url;
 }
 
 /**
@@ -156,7 +141,7 @@ function isRunListPage(value: unknown): value is RunListPage {
   );
 }
 
-const SOURCES = new Set(["publication", "local", "collector"]);
+const SOURCES = new Set(["local", "collector"]);
 
 export async function loadDocument(
   id: string,
@@ -184,8 +169,6 @@ export async function loadDocument(
   if (!response.ok)
     throw new Error("Graph publication metadata is unavailable.");
   const metadata: RunMetadata = await response.json();
-  // Publication store metadata cached before sources were named has none.
-  (metadata as { source?: string }).source ??= "publication";
   if (
     !SOURCES.has(metadata.source) ||
     (metadata.source === "collector" &&

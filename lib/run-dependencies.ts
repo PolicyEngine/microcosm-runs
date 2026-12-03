@@ -2,9 +2,7 @@ import { collectorReadConfig, createCollectorReader } from "./collector";
 import { createIdentityTokenSource } from "./google-identity";
 import { createLocalPublications, localPublicationsDirectory } from "./local";
 import type { RequestAccess, RunDependencies } from "./runs";
-import { createService } from "./service";
 import { signInConfig, staffEmail } from "./staff-session";
-import { blobStorage } from "./storage";
 
 /** One token source per configuration, so an ID token is reused across requests. */
 const identities = new Map<string, () => Promise<string>>();
@@ -14,15 +12,9 @@ export function runDependencies(
   environment: Record<string, string | undefined> = process.env,
 ): RunDependencies {
   const local = localPublicationsDirectory(environment);
-  const publications = createService(blobStorage, "");
-  if (local)
-    return {
-      local: createLocalPublications(local),
-      collector: null,
-      publications,
-    };
+  if (local) return { local: createLocalPublications(local), collector: null };
   const config = collectorReadConfig(environment);
-  if (!config) return { local: null, collector: null, publications };
+  if (!config) return { local: null, collector: null };
   const key = JSON.stringify(config);
   let idToken = identities.get(key);
   if (!idToken) {
@@ -33,11 +25,7 @@ export function runDependencies(
     });
     identities.set(key, idToken);
   }
-  return {
-    local: null,
-    collector: createCollectorReader(config, { idToken }),
-    publications,
-  };
+  return { local: null, collector: createCollectorReader(config, { idToken }) };
 }
 
 let signInSettingsReported = false;

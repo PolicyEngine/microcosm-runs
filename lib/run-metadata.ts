@@ -27,7 +27,7 @@ export interface CollectorRunMetadata {
   files: (RunFile & { url: string })[];
 }
 export type RunMetadata =
-  (Publication & { source: "publication" | "local" }) | CollectorRunMetadata;
+  (Publication & { source: "local" }) | CollectorRunMetadata;
 
 /** One run of the homepage's list: its newest document this viewer may see. */
 export interface RunListEntry {

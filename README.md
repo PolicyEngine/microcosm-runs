@@ -1,86 +1,34 @@
 # Microcosm runs
 
 A Next.js application on Vercel displaying the actual Orrery React component.
-It loads published graph JSON directly from Vercel Blob, or through its own
-server from the collector's Orrery read service when a setting turns that on
-("Reading graph documents from the collector"). It verifies each graph's
-digest, shows where the graph came from, and keeps selection/filter state in
-linkable URL fragments. It does not embed generated HTML or accept population
-datasets.
+It reads Orrery graph files through its own server from the collector's Orrery
+read service ("Reading graph documents from the collector"), or, on a
+development server, from a local directory ("Viewing local Microcosm
+output"). It verifies each graph's digest, shows where the graph came from,
+and keeps selection/filter state in linkable URL fragments. It only reads:
+nothing uploads to it, and it keeps no store of its own. It does not embed
+generated HTML or accept population datasets.
 
-## Publication API
+## Environment
 
-1. POST a version-1 file inventory to `/api/uploads/` with a short-lived collector
-   session as the Bearer credential. The server verifies it through the
-   collector's graph authorization endpoint, without requiring a telemetry run.
-2. PUT each file's exact JSON bytes to the returned signed URL. No Bearer header
-   goes to storage. The URL permits only that object, content type, and declared
-   size, and cannot overwrite it.
-3. POST the same inventory to `/api/publications/`. The service verifies sizes,
-   SHA-256 digests, JSON, Orrery's parser, and local source references before
-   creating the immutable publication record.
+| Scope                        | Required configuration          | Source                                                                |
+| ---------------------------- | ------------------------------- | --------------------------------------------------------------------- |
+| All Vercel deployments       | `VERCEL_OIDC_TOKEN`             | Vercel's enabled project OIDC integration                             |
+| Collector reads              | Four settings, one table below  | Vercel project environment variables, per scope                       |
+| Staff sign-in (optional)     | Three settings, one table below | Vercel Production environment variables only; all three are sensitive |
+| Local development (optional) | `MICROCOSM_RUNS_LOCAL_DIR`      | Set by hand when starting the development server                      |
 
-An inventory contains `version: 1`, an independent `publication_id`, and
-`files: [{name, role, bytes, sha256}]`. IDs need not be telemetry run IDs.
-Identical retries return the same publication. Different bytes under a reserved
-ID return 409; another owner's credential returns 403. There is no edit/delete
-endpoint. Storage administrators retain their normal administrative powers;
-this is application-level immutability, not regulatory object-lock retention.
+Do not set `NEXT_PUBLIC_*` credentials. The Vercel project's framework is
+Next.js, and its deployment protection is off, so the viewer is public;
+licensed runs' documents go only to signed-in staff ("Staff sign-in for
+licensed runs").
 
-Public graph links are `/runs/{publication_id}/`. Metadata is available at
-`/api/runs/{publication_id}/`, and source links resolve through
-`/runs/{publication_id}/{filename}/`. The trailing slash preserves Orrery's
-relative evidence references without changing the graph bytes. Metadata and
-evidence reads expose only completed publications. Blob objects themselves are
-public and can be read before finalization if their unlisted URLs are known.
-
-Inventories are limited to 256 KiB, 256 files, 64 MiB per file, and 512 MiB total.
-Direct uploads bypass Vercel Functions' request-body size limit. Only reviewed
-graph/evidence filename roles are accepted; no H5 files or arbitrary file paths.
-Claims, objects, and publication records use deterministic paths and atomic
-create-without-overwrite operations. An invalid first upload cannot be repaired
-under that ID: preserve the evidence, correct it, and use a new publication ID.
-
-## Environment and provisioning
-
-| Scope                       | Required configuration               | Source                                                                 |
-| --------------------------- | ------------------------------------ | ---------------------------------------------------------------------- |
-| Vercel production           | `BLOB_STORE_ID`                      | `bun run provision`, production-only store                             |
-| Vercel preview              | `BLOB_STORE_ID`                      | Same command, separate preview store                                   |
-| Local development           | `BLOB_STORE_ID`, `VERCEL_OIDC_TOKEN` | Same command plus `vercel env pull`                                    |
-| All Vercel deployments      | `VERCEL_OIDC_TOKEN`                  | Vercel's enabled project OIDC integration                              |
-| Optional collector override | `ORRERY_COLLECTOR_ORIGIN`            | Tracked production default in `lib/auth.ts`; no override required      |
-| Collector reads (optional)  | Four settings, one table below       | Vercel project environment variables, per scope                        |
-| Staff sign-in (optional)    | Three settings, one table below      | Vercel Production environment variables only; all three are sensitive  |
-| Producer                    | Existing HF login or `HF_TOKEN`      | Emitter exchanges it for a short-lived session; never sent to this app |
-
-Vercel's Blob project connection also manages `BLOB_READ_WRITE_TOKEN` in each
-scope. The SDK prefers OIDC with `BLOB_STORE_ID`; neither storage credential is
-sent to Microcosm or the browser. Do not set `NEXT_PUBLIC_*` credentials.
-Local OIDC credentials expire; refresh them with `vercel env pull --yes`.
-
-The project is `policy-engine/microcosm-runs`
-(`prj_RAM9oGKvN56ear62Y2kRTwVdh1Rs`). Its stores are:
-
-| Environment | Store ID                 |
-| ----------- | ------------------------ |
-| production  | `store_MmdxZVGubpHWXFlT` |
-| preview     | `store_dA9CSYdw5M8Qm8gD` |
-| development | `store_5mjyRyCVXfgyW8J4` |
-
-After linking the Vercel project, run:
+To run it locally:
 
 ```sh
 bun install --frozen-lockfile
-bun run provision
 bun run dev
 ```
-
-The provisioner verifies complete inventories, refuses mismatched existing
-store connections, sets the Next.js framework, enables public application
-access, installs non-secret store IDs in the three exact scopes, and refreshes
-ignored local credentials. Public access is deliberate: writes still require
-collector authentication.
 
 ## Reading graph documents from the collector
 
@@ -88,15 +36,13 @@ The collector builds an Orrery graph document from each build's submitted
 inputs and serves it through its Orrery read service, a separate Cloud Run
 service that only this app's own Google identity may call (the collector
 README's "Serving Orrery graph files"). With `MICROCOSM_RUNS_GRAPH_SOURCE`
-set to `collector`, this app reads from it first:
+set to `collector`, this app reads from it:
 
 - **Which ID.** `/runs/{run_id}/` asks the read service for the run's
   documents. Run IDs follow the collector's rule, so they may also hold `.`
-  and `:`. If the read service has no document for the ID, the publication
-  store answers as it does without the setting, so older publications stay
-  readable. If it has documents, it alone answers, even when none of them
-  may be shown. If it answers with an error, the answer is a 503, never the
-  publication store's. Next.js redirects `/runs/<id>/` to `/runs/<id>` when
+  and `:`. If the read service has no document for the ID, the run is not
+  found (404). If it answers with an error, the answer is a 503. Next.js
+  redirects `/runs/<id>/` to `/runs/<id>` when
   the ID ends like a file name (`.stage1`); the viewer puts the trailing
   slash back in the address, so the graph's relative links stay in the run.
 - **Which document.** The run's newest document is shown;
@@ -108,8 +54,9 @@ set to `collector`, this app reads from it first:
   the Orrery version that validated it, the Microcosm commit its projection
   was copied from, and the collector's version. A document the collector
   rebuilt from a past build's staged inputs (`reconstructed: true`) is marked
-  "Reconstructed". For a publication store record, it shows the publication
-  ID, when it was published, and its inventory and graph SHA-256.
+  "Reconstructed". For a local directory's publication, it shows the
+  publication ID, when its inventory was written, and its inventory and graph
+  SHA-256.
 - **Licensed runs.** Only signed-in staff see documents the read service
   marks `private` ("Staff sign-in for licensed runs"). Everyone else is sent
   only `public` ones: a run whose documents are all private, or a selection
@@ -169,18 +116,14 @@ set to `collector`, this app reads from it first:
   a licensed submission with its run or build ID is recorded. Private files,
   and metadata for signed-in staff, are sent with
   `Cache-Control: private, no-store`, so no browser or shared cache keeps
-  them. Other metadata is
-  `no-store` while the setting is on. Without it, publication store metadata
-  is sent with `public, max-age=300`, not as immutable for a year, because
-  the same URL answers from the collector once the setting is on. Evidence
-  files stay in the collector's private storage, and documents carry no
-  links to them.
+  them. Other metadata is `no-store`. Evidence files stay in the collector's
+  private storage, and documents carry no links to them.
 
 **How this app calls the read service, without a stored key.** Whenever a
 function instance has no unexpired ID token (on its first call, then about
 once an hour), Google's Security Token Service exchanges the
-deployment's Vercel OIDC token (read with `@vercel/oidc`, as the Blob SDK
-does) for a federated access token, through a Workload Identity provider that
+deployment's Vercel OIDC token (read with `@vercel/oidc`) for a federated
+access token, through a Workload Identity provider that
 trusts only this project's production and preview deployments. The IAM
 Credentials API's `generateIdToken` then issues an ID token of the reader
 service account, with the read service's URL as its audience and the
@@ -190,7 +133,7 @@ the browser.
 
 | Setting                                   | Value                                                                                          | Where the value lives                                                                                                         |
 | ----------------------------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `MICROCOSM_RUNS_GRAPH_SOURCE`             | `collector` to read from the collector; unset or `publications` for the publication store      | Vercel project environment variable, per scope; any other value refuses every read                                            |
+| `MICROCOSM_RUNS_GRAPH_SOURCE`             | `collector` to read from the collector; unset, only a local directory can answer               | Vercel project environment variable, per scope; any other value refuses every read                                            |
 | `COLLECTOR_ORRERY_READ_URL`               | The read service's URL: `https://` and a host, no path                                         | The collector environment's `gcloud run services describe <service>-orrery --region <region> --format 'value(status.url)'`    |
 | `COLLECTOR_ORRERY_READER_SERVICE_ACCOUNT` | The reader service account's address                                                           | The collector repository's GitHub environment variable `TELEMETRY_ORRERY_READER_SERVICE_ACCOUNT`, in the matching environment |
 | `GOOGLE_WORKLOAD_IDENTITY_PROVIDER`       | `projects/<project number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>` | The Workload Identity provider in the collector's Google Cloud project that trusts this app's Vercel tokens                   |
@@ -199,9 +142,12 @@ Production uses the collector's production environment and preview
 deployments use staging: set each variable separately in Vercel's Production
 and Preview scopes, with that environment's values. When the source is
 `collector`, a missing or malformed setting refuses every read with
-`invalid_collector_configuration` instead of falling back. Local development
-keeps reading local build output ("Viewing local Microcosm output"); the
-Workload Identity provider refuses development deployments' tokens.
+`invalid_collector_configuration`, and so does any other source value,
+including `publications`, which once named this app's own Blob store. Unset,
+there is no source: every run is not found and the homepage lists none.
+Local development reads local build output instead ("Viewing local Microcosm
+output"); the Workload Identity provider refuses development deployments'
+tokens.
 
 ## Staff sign-in for licensed runs
 
@@ -261,9 +207,8 @@ sign-in works only on the production domain.
 
 ## Viewing local Microcosm output
 
-To view graphs from a local Microcosm build without Blob storage or collector
-authentication, point the development server at a directory of preserved
-publications:
+To view graphs from a local Microcosm build without collector authentication,
+point the development server at a directory of preserved publications:
 
 ```sh
 MICROCOSM_RUNS_LOCAL_DIR=/path/to/publications bun run dev
@@ -271,12 +216,13 @@ MICROCOSM_RUNS_LOCAL_DIR=/path/to/publications bun run dev
 
 The directory, or any directory directly inside it, holds one publication: its
 `orrery.upload.json` inventory and the files that inventory lists, as Microcosm
-writes them to `orrery-publication/` in a build's attempt evidence. Open
+wrote them to `orrery-publication/` in a build's attempt evidence. Microcosm
+builds no longer make Orrery documents, so only attempts preserved from
+before that change have these files. Open
 `http://localhost:3014/runs/<publication_id>/`. The metadata and file routes
-then read from disk and apply the same size, SHA-256, JSON, Orrery and source
-reference checks as publication. Files the inventory does not list are never
-served. Upload and publication requests still use Blob storage. A production
-server refuses this setting.
+then read from disk and check each file's size, SHA-256, JSON, Orrery parsing
+and source references. Files the inventory does not list are never served. A
+production server refuses this setting.
 
 ## Validation and deployment
 
@@ -288,35 +234,15 @@ bun test
 bun run build
 ```
 
-Tests use app-owned synthetic graphs, fake collector replies, and in-memory
-storage. They include HTTP handler integration, competing immutable writes,
-owner conflicts, digest/size checks, missing objects, source references,
-authorization failures, deep links, and provisioning. They do not import or
-test Microcosm.
+Tests use app-owned synthetic graphs, fake collector replies, and temporary
+local directories. They include the run routes, digest and size checks,
+source references, licensed runs and staff sign-in, the run list, and deep
+links. They do not import or test Microcosm.
 
-`bun run qualify --storage-only` explicitly writes a synthetic graph larger
-than 20 MiB to the isolated development store, verifies overwrite rejection,
-idempotent finalization, and exact downloaded bytes. Synthetic qualification
-objects are retained; the script never deletes published objects.
-
-Once calibration-diagnostics PR #208 has deployed, obtain a short-lived
-collector session using the existing HF exchange and run:
-
-```sh
-MICROCOSM_SESSION_TOKEN=... bun run qualify
-```
-
-This separately qualifies this app's deployed HTTP endpoints and storage using
-only synthetic data. It does not run a Microcosm pipeline. Never log that token.
-
-Production deploys only from `main`, through the release workflow below. No
-collector JWT signing key is copied to Vercel. The current production
-collector origin is tracked in `lib/auth.ts`; authorization fails closed until
-its new endpoint is deployed. The collector's existing main-only workflow owns
-its rollout; this repository cannot deploy that service.
+Production deploys only from `main`, through the release workflow below.
 
 For visual verification, run the local preview at http://localhost:3014 and
-inspect a published synthetic graph manually. Automated checks do not use a
+inspect a local directory's graph manually. Automated checks do not use a
 browser, screenshots, or rendered-DOM inspection.
 
 ## Releases

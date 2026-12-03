@@ -43,7 +43,7 @@ export function publicationId(value: unknown): string {
   return value;
 }
 /** A publication ID is also a valid run ID; a run ID may hold `.` and `:`. */
-export function isPublicationId(value: string): boolean {
+function isPublicationId(value: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(value);
 }
 export { isRunId };
@@ -134,10 +134,4 @@ export function sha256(bytes: string | Uint8Array): string {
 }
 export function inventoryDigest(value: Inventory): string {
   return sha256(JSON.stringify(inventory(value)));
-}
-export function objectPath(value: Inventory, name: string): string {
-  return `objects/${value.publication_id}/${inventoryDigest(value)}/${name}`;
-}
-export function publicationPath(id: string): string {
-  return `publications/${publicationId(id)}.json`;
 }

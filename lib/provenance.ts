@@ -26,7 +26,6 @@ export function formatTimestamp(value: string): string {
 
 const SOURCE_LABELS = {
   collector: "Collector",
-  publication: "Publication store",
   local: "Local directory",
 } as const;
 

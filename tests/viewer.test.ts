@@ -21,34 +21,6 @@ const document = {
   nodes: [],
   edges: [],
 };
-test("viewer downloads exact graph bytes directly from Blob", async () => {
-  const bytes = JSON.stringify(document);
-  const calls: string[] = [];
-  const fetcher = (async (url) => {
-    calls.push(String(url));
-    return calls.length === 1
-      ? Response.json({
-          publication_id: "graph",
-          files: [
-            {
-              name: "graph.orrery.json",
-              role: "graph",
-              bytes: new TextEncoder().encode(bytes).length,
-              sha256: sha256(bytes),
-              url: "https://example.public.blob.vercel-storage.com/graph.json",
-            },
-          ],
-        })
-      : new Response(bytes);
-  }) as Fetcher;
-  expect(
-    (await loadDocument("graph", new AbortController().signal, fetcher))
-      .document.id,
-  ).toBe("fixture");
-  expect(calls[1]).toBe(
-    "https://example.public.blob.vercel-storage.com/graph.json",
-  );
-});
 test("viewer handles missing publications and rejects mismatched byte digests", async () => {
   await expect(
     loadDocument(
@@ -62,6 +34,7 @@ test("viewer handles missing publications and rejects mismatched byte digests", 
     loadDocument("graph", new AbortController().signal, (async () =>
       ++call === 1
         ? Response.json({
+            source: "local",
             publication_id: "graph",
             files: [
               {
@@ -69,7 +42,7 @@ test("viewer handles missing publications and rejects mismatched byte digests", 
                 role: "graph",
                 bytes: 2,
                 sha256: "a".repeat(64),
-                url: "https://example.public.blob.vercel-storage.com/graph.json",
+                url: "/runs/graph/graph.orrery.json",
               },
             ],
           })
@@ -93,6 +66,7 @@ test("viewer reads a local development graph from this app's own route", async (
     calls.push(String(url));
     return calls.length === 1
       ? Response.json({
+          source: "local",
           publication_id: "graph",
           files: [
             {
@@ -110,13 +84,15 @@ test("viewer reads a local development graph from this app's own route", async (
   expect(calls[1]).toBe("/runs/graph/graph.orrery.json");
 });
 
-test("viewer refuses other same-origin or non-Blob graph locations", async () => {
+test("viewer refuses graph locations other than this run's own route, Blob storage included", async () => {
   for (const url of [
     "/runs/other/graph.orrery.json",
     "https://example.com/graph.json",
+    "https://example.public.blob.vercel-storage.com/graph.json",
   ]) {
     const fetcher = (async () =>
       Response.json({
+        source: "local",
         publication_id: "graph",
         files: [
           {
@@ -130,7 +106,7 @@ test("viewer refuses other same-origin or non-Blob graph locations", async () =>
       })) as Fetcher;
     await expect(
       loadDocument("graph", new AbortController().signal, fetcher),
-    ).rejects.toThrow();
+    ).rejects.toThrow("Invalid graph storage URL.");
   }
 });
 
@@ -181,7 +157,10 @@ test("viewer refuses collector graph routes of another run or with other query p
   ]) {
     const fetcher = (async () =>
       Response.json({
+        source: "collector",
         publication_id: "run-1",
+        document: {},
+        documents: [],
         files: [
           {
             name: "graph.orrery.json",
@@ -223,33 +202,29 @@ test("the run page keeps its trailing slash, so relative upstream links stay ins
   expect(runPagePath("/runs/run-1/")).toBe("/runs/run-1/");
 });
 
-test("metadata without a source is a publication store record, and collector metadata must name its document", async () => {
+test("metadata must name the local directory or the collector as its source, and collector metadata must name its document", async () => {
   const bytes = JSON.stringify(document);
   const file = {
     name: "graph.orrery.json",
     role: "graph",
     bytes: new TextEncoder().encode(bytes).length,
     sha256: sha256(bytes),
-    url: "https://example.public.blob.vercel-storage.com/graph.json",
+    url: "/runs/graph/graph.orrery.json",
   };
-  let call = 0;
-  const older = await loadDocument(
-    "graph",
-    new AbortController().signal,
-    (async () =>
-      ++call === 1
-        ? Response.json({ publication_id: "graph", files: [file] })
-        : new Response(bytes)) as Fetcher,
-  );
-  expect(older.metadata.source).toBe("publication");
   for (const metadata of [
+    { publication_id: "graph", files: [file] },
+    { source: "publication", publication_id: "graph", files: [file] },
     { source: "collector", publication_id: "graph", files: [file] },
     { source: "other", publication_id: "graph", files: [file] },
-  ])
+  ]) {
+    let call = 0;
     await expect(
       loadDocument("graph", new AbortController().signal, (async () =>
-        Response.json(metadata)) as Fetcher),
+        ++call === 1
+          ? Response.json(metadata)
+          : new Response(bytes)) as Fetcher),
     ).rejects.toThrow("Invalid graph publication metadata.");
+  }
 });
 
 const runListPage = {

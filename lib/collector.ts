@@ -4,8 +4,8 @@ import type { Fetcher } from "./net";
 
 /**
  * Where graph documents come from: `collector` reads them from the
- * collector's Orrery read service first; unset or `publications` reads only
- * this app's publication store, as before.
+ * collector's Orrery read service. Unset, there is no source, and only a
+ * local development directory can answer.
  */
 export const GRAPH_SOURCE_ENV = "MICROCOSM_RUNS_GRAPH_SOURCE";
 /** The Orrery read service's own URL, which is also the ID token audience. */
@@ -99,15 +99,16 @@ function misconfigured(): never {
 }
 
 /**
- * The collector read settings, or null when reads stay on the publication
- * store. A source other than `collector` or `publications`, or a missing or
- * malformed setting, refuses every read rather than quietly falling back.
+ * The collector read settings, or null when the graph source setting is unset
+ * (collector reads are off, and only a local directory can answer). A source
+ * other than `collector`, or a missing or malformed setting, refuses every
+ * read rather than quietly finding nothing.
  */
 export function collectorReadConfig(
   environment: Record<string, string | undefined> = process.env,
 ): CollectorReadConfig | null {
   const source = environment[GRAPH_SOURCE_ENV]?.trim();
-  if (!source || source === "publications") return null;
+  if (!source) return null;
   if (source !== "collector") misconfigured();
   let url: URL;
   try {
